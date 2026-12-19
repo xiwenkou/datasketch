@@ -1,0 +1,632 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinHash LSH &mdash; datasketch 2.0.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="_static/navigation.css?v=36835475" />
+
+  
+    <link rel="shortcut icon" href="_static/datasketch-mark.svg"/>
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=51b770b3"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="LSHBloom" href="lshbloom.html" />
+    <link rel="prev" title="HyperLogLog" href="hyperloglog.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html" class="icon icon-home">
+            datasketch
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="b-bit-minhash.html">b-bit MinHash</a></li>
+<li class="toctree-l1"><a class="reference internal" href="documentation.html">API Documentation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hyperloglog.html">HyperLogLog</a></li>
+<li class="toctree-l1"><a class="reference internal" href="hyperloglog.html#hyperloglog-plusplus">HyperLogLog++</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">MinHash LSH</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#benchmarks">Benchmarks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#retrieval-characteristics-and-parameter-tuning">Retrieval characteristics and parameter tuning</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#minhash-lsh-at-scale">MinHash LSH at scale</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#connecting-to-existing-minhash-lsh">Connecting to Existing MinHash LSH</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#asynchronous-minhash-lsh-at-scale">Asynchronous MinHash LSH at scale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#common-issues-with-minhash-lsh">Common Issues with MinHash LSH</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="lshbloom.html">LSHBloom</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lshensemble.html">MinHash LSH Ensemble</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lshforest.html">MinHash LSH Forest</a></li>
+<li class="toctree-l1"><a class="reference internal" href="minhash.html">MinHash</a></li>
+<li class="toctree-l1"><a class="reference internal" href="weightedminhash.html">Weighted MinHash</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">datasketch</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">MinHash LSH</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="_sources/lsh.rst.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="minhash-lsh">
+<span id="id1"></span><h1>MinHash LSH<a class="headerlink" href="#minhash-lsh" title="Link to this heading"></a></h1>
+<p>Suppose you have a very large collection of
+<a class="reference external" href="https://en.wikipedia.org/wiki/Set_(mathematics)">sets</a>. Given a
+query, which is also a set, you want to find sets in your collection
+that have Jaccard similarities above a certain threshold – and you want
+to answer many such queries. One way is to create a MinHash for every
+set, and at query time compute the Jaccard estimate between the query’s
+MinHash and every MinHash in the collection, returning the sets that
+meet the threshold.</p>
+<p>The said approach is still an O(n) algorithm, meaning the query cost
+increases linearly with respect to the number of sets. A popular
+alternative is to use Locality Sensitive Hashing (LSH) index. LSH can be
+used with MinHash to achieve sub-linear query cost - that is a huge
+improvement. The details of the algorithm can be found in <a class="reference external" href="https://doi.org/10.1017/9781108684163.004">Chapter 3,
+Mining of Massive
+Datasets</a>.</p>
+<p>This package includes the classic version of MinHash LSH. It is
+important to note that the query does not give you the exact result, due
+to the use of MinHash and LSH. There will be false positives - sets that
+do not satisfy your threshold but returned, and false negatives -
+qualifying sets that are not returned. However, the property of LSH
+assures that sets with higher Jaccard similarities always have higher
+probabilities to get returned than sets with lower similarities.
+Moreover, LSH can be optimized so that there can be a “jump” in
+probability right at the threshold, making the qualifying sets much more
+likely to get returned than the rest.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHash</span><span class="p">,</span> <span class="n">MinHashLSH</span>
+
+<span class="n">set1</span> <span class="o">=</span> <span class="nb">set</span><span class="p">([</span><span class="s1">'minhash'</span><span class="p">,</span> <span class="s1">'is'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'probabilistic'</span><span class="p">,</span> <span class="s1">'data'</span><span class="p">,</span> <span class="s1">'structure'</span><span class="p">,</span> <span class="s1">'for'</span><span class="p">,</span>
+            <span class="s1">'estimating'</span><span class="p">,</span> <span class="s1">'the'</span><span class="p">,</span> <span class="s1">'similarity'</span><span class="p">,</span> <span class="s1">'between'</span><span class="p">,</span> <span class="s1">'datasets'</span><span class="p">])</span>
+<span class="n">set2</span> <span class="o">=</span> <span class="nb">set</span><span class="p">([</span><span class="s1">'minhash'</span><span class="p">,</span> <span class="s1">'is'</span><span class="p">,</span> <span class="s1">'a'</span><span class="p">,</span> <span class="s1">'probability'</span><span class="p">,</span> <span class="s1">'data'</span><span class="p">,</span> <span class="s1">'structure'</span><span class="p">,</span> <span class="s1">'for'</span><span class="p">,</span>
+            <span class="s1">'estimating'</span><span class="p">,</span> <span class="s1">'the'</span><span class="p">,</span> <span class="s1">'similarity'</span><span class="p">,</span> <span class="s1">'between'</span><span class="p">,</span> <span class="s1">'documents'</span><span class="p">])</span>
+<span class="n">set3</span> <span class="o">=</span> <span class="nb">set</span><span class="p">([</span><span class="s1">'minhash'</span><span class="p">,</span> <span class="s1">'is'</span><span class="p">,</span> <span class="s1">'probability'</span><span class="p">,</span> <span class="s1">'data'</span><span class="p">,</span> <span class="s1">'structure'</span><span class="p">,</span> <span class="s1">'for'</span><span class="p">,</span>
+            <span class="s1">'estimating'</span><span class="p">,</span> <span class="s1">'the'</span><span class="p">,</span> <span class="s1">'similarity'</span><span class="p">,</span> <span class="s1">'between'</span><span class="p">,</span> <span class="s1">'documents'</span><span class="p">])</span>
+
+<span class="n">m1</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">)</span>
+<span class="n">m2</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">)</span>
+<span class="n">m3</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">set1</span><span class="p">:</span>
+    <span class="n">m1</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">set2</span><span class="p">:</span>
+    <span class="n">m2</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">set3</span><span class="p">:</span>
+    <span class="n">m3</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+
+<span class="c1"># Create LSH index</span>
+<span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">)</span>
+<span class="n">lsh</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="s2">"m2"</span><span class="p">,</span> <span class="n">m2</span><span class="p">)</span>
+<span class="n">lsh</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="s2">"m3"</span><span class="p">,</span> <span class="n">m3</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">lsh</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">m1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"Approximate neighbours with Jaccard similarity &gt; 0.5"</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The Jaccard similarity threshold and the number of permutation
+functions (<code class="docutils literal notranslate"><span class="pre">num_perm</span></code>) must both be set at initialization and cannot
+be changed afterwards. You can, however, merge two MinHashLSH indexes
+into a union index with the <code class="docutils literal notranslate"><span class="pre">merge</span></code> method, which makes MinHashLSH
+useful in parallel processing:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># This merges the lsh1 with lsh2.</span>
+<span class="n">lsh1</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">lsh2</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>MinHash LSH does not support top-k queries – see
+<a class="reference internal" href="lshforest.html#minhash-lsh-forest"><span class="std std-ref">MinHash LSH Forest</span></a> for that. And if your goal is finding sets
+with high <em>intersection</em> with the query rather than high Jaccard
+similarity, see <a class="reference internal" href="lshensemble.html#minhash-lsh-ensemble"><span class="std std-ref">MinHash LSH Ensemble</span></a>. Other optional tuning
+parameters are described in the <a class="reference internal" href="documentation.html#datasketch.MinHashLSH" title="datasketch.MinHashLSH"><code class="xref py py-class docutils literal notranslate"><span class="pre">datasketch.MinHashLSH</span></code></a> API
+documentation.</p>
+<section id="benchmarks">
+<h2>Benchmarks<a class="headerlink" href="#benchmarks" title="Link to this heading"></a></h2>
+<p>What <code class="docutils literal notranslate"><span class="pre">threshold</span></code> and <code class="docutils literal notranslate"><span class="pre">num_perm</span></code> buy depends on where a corpus
+places pairs relative to the threshold, so the benchmark below runs the
+same experiment on two synthetic corpora at opposite extremes
+(<code class="docutils literal notranslate"><span class="pre">benchmark/indexes/lsh_synthetic_benchmark.py</span></code>; queries are held out
+of the index, the linear scan thresholds the MinHash estimate of every
+indexed set, and the x-tick labels carry the <code class="docutils literal notranslate"><span class="pre">(b,</span> <span class="pre">r)</span></code> the optimizer
+chose at each <code class="docutils literal notranslate"><span class="pre">num_perm</span></code> – identical for both corpora, since the
+choice depends only on the threshold and <code class="docutils literal notranslate"><span class="pre">num_perm</span></code>):</p>
+<ul class="simple">
+<li><p>a <em>near-duplicate</em> corpus, the deduplication shape: each query has
+1–3 planted near-duplicates (Jaccard 0.6–0.95) among
+otherwise-disjoint sets, so no pair sits near the threshold of 0.5;</p></li>
+<li><p>a <em>clustering</em> corpus, the borderline-heavy shape: 10,000 heavily
+overlapping sets spread pair similarities across the whole range (506
+of the 1,000 queries have qualifying neighbours, a median of about
+3,600 each, many of them borderline).</p></li>
+</ul>
+<figure class="align-center">
+<img alt="MinHashLSH accuracy and query time on the near-duplicate corpus" src="_images/lsh_neardup_benchmark.png" />
+</figure>
+<figure class="align-center">
+<img alt="MinHashLSH accuracy and query time on the clustering corpus" src="_images/lsh_clustering_benchmark.png" />
+</figure>
+<p>The figures share axes, and the same index behaves very differently:</p>
+<ul class="simple">
+<li><p><strong>Near-duplicate corpus.</strong> Precision and recall sit in the 0.92–1.0
+band at every <code class="docutils literal notranslate"><span class="pre">num_perm</span></code>: the threshold falls in an empty stretch
+of the similarity distribution, so the soft threshold has almost
+nothing to be wrong about. Buckets are nearly empty, so queries
+return in ~0.03 ms or less – over 100x faster than the linear scan.</p></li>
+<li><p><strong>Clustering corpus.</strong> With similarity mass right at the threshold,
+the soft threshold’s errors show (LSH precision 0.69–0.77, recall
+0.69–0.84), and neither improves monotonically with <code class="docutils literal notranslate"><span class="pre">num_perm</span></code>:
+accuracy tracks the optimizer’s discrete <code class="docutils literal notranslate"><span class="pre">(b,</span> <span class="pre">r)</span></code> steps visible in
+the tick labels – each bump of <code class="docutils literal notranslate"><span class="pre">r</span></code> (at <code class="docutils literal notranslate"><span class="pre">num_perm</span></code> 96 and 192)
+shifts the retrieval curve right, trading recall for precision,
+until the growing <code class="docutils literal notranslate"><span class="pre">b</span></code> pulls it back. Buckets are crowded, so query
+time rises with the band count (0.4 ms to about 1 ms), though it
+stays about 6x under the scan – whose cost, unlike the index’s, is
+linear in the collection size.</p></li>
+</ul>
+<p>The next section explains the mechanics that produce both pictures.</p>
+</section>
+<section id="retrieval-characteristics-and-parameter-tuning">
+<h2>Retrieval characteristics and parameter tuning<a class="headerlink" href="#retrieval-characteristics-and-parameter-tuning" title="Link to this heading"></a></h2>
+<p>Internally, <a class="reference internal" href="documentation.html#datasketch.MinHashLSH" title="datasketch.MinHashLSH"><code class="xref py py-class docutils literal notranslate"><span class="pre">datasketch.MinHashLSH</span></code></a> splits each signature’s
+<code class="docutils literal notranslate"><span class="pre">num_perm</span></code> hash values into <code class="docutils literal notranslate"><span class="pre">b</span></code> <em>bands</em> of <code class="docutils literal notranslate"><span class="pre">r</span></code> values
+(<code class="docutils literal notranslate"><span class="pre">b</span> <span class="pre">*</span> <span class="pre">r</span> <span class="pre">&lt;=</span> <span class="pre">num_perm</span></code>); a stored set becomes a candidate for a query if
+it agrees on <em>all</em> <code class="docutils literal notranslate"><span class="pre">r</span></code> values of at least one band. A set whose true
+Jaccard similarity to the query is <code class="docutils literal notranslate"><span class="pre">s</span></code> is therefore returned with
+probability</p>
+<div class="math notranslate nohighlight">
+\[P(s) = 1 - (1 - s^r)^b\]</div>
+<p>an S-curve that jumps from near 0 to near 1 around a similarity
+determined by <code class="docutils literal notranslate"><span class="pre">(b,</span> <span class="pre">r)</span></code>. The constructor searches all <code class="docutils literal notranslate"><span class="pre">(b,</span> <span class="pre">r)</span></code>
+combinations to place this transition at your <code class="docutils literal notranslate"><span class="pre">threshold</span></code>, minimizing
+the weighted false-positive area below it and false-negative area above
+it. The figure below measures the actual retrieval probability with
+neighbours planted at controlled similarities (solid) against the
+<span class="math notranslate nohighlight">\(P(s)\)</span> curve for the chosen <code class="docutils literal notranslate"><span class="pre">(b,</span> <span class="pre">r)</span></code> (dashed) – they agree
+closely. See <code class="docutils literal notranslate"><span class="pre">benchmark/indexes/lsh_similarity_benchmark.py</span></code>.</p>
+<figure class="align-center" id="id3">
+<img alt="MinHashLSH retrieval probability vs. true Jaccard similarity" src="_images/lsh_characteristics.png" />
+<figcaption>
+<p><span class="caption-text">Probability that <code class="docutils literal notranslate"><span class="pre">lsh.query</span></code> returns a neighbour, as a function of
+the neighbour’s true Jaccard similarity to the query.</span><a class="headerlink" href="#id3" title="Link to this image"></a></p>
+</figcaption>
+</figure>
+<p><strong>Threshold (left panel).</strong> The optimizer trades bands for rows to move
+the transition: at <code class="docutils literal notranslate"><span class="pre">num_perm=128</span></code> it picks <code class="docutils literal notranslate"><span class="pre">(b=37,</span> <span class="pre">r=3)</span></code> for
+threshold 0.3, <code class="docutils literal notranslate"><span class="pre">(25,</span> <span class="pre">5)</span></code> for 0.5, <code class="docutils literal notranslate"><span class="pre">(14,</span> <span class="pre">9)</span></code> for 0.7 and <code class="docutils literal notranslate"><span class="pre">(5,</span> <span class="pre">25)</span></code>
+for 0.9 – fewer, longer bands are more selective. Note the curve is a
+<em>soft</em> threshold: sets slightly below it are still returned sometimes,
+and sets slightly above it are occasionally missed.</p>
+<p><strong>num_perm (middle panel).</strong> More permutations allow finer <code class="docutils literal notranslate"><span class="pre">(b,</span> <span class="pre">r)</span></code>
+choices, so the transition sharpens: at threshold 0.5, <code class="docutils literal notranslate"><span class="pre">num_perm=32</span></code>
+(<code class="docutils literal notranslate"><span class="pre">b=8,</span> <span class="pre">r=4</span></code>) still returns some sets near similarity 0.2 and misses
+some near 0.8, while <code class="docutils literal notranslate"><span class="pre">num_perm=512</span></code> (<code class="docutils literal notranslate"><span class="pre">b=73,</span> <span class="pre">r=7</span></code>) is much closer to a
+step function. The price is linear in <code class="docutils literal notranslate"><span class="pre">num_perm</span></code>: bigger signatures,
+more hash tables, and proportionally slower inserts. Query cost grows
+too in principle, but stays negligible next to a linear scan – in the
+benchmark above the LSH query time remains well under a millisecond at
+every <code class="docutils literal notranslate"><span class="pre">num_perm</span></code>.</p>
+<p><strong>weights (right panel).</strong> <code class="docutils literal notranslate"><span class="pre">weights</span> <span class="pre">=</span> <span class="pre">(false_positive_weight,</span>
+<span class="pre">false_negative_weight)</span></code> skews the optimizer. Penalizing false negatives
+(<code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.9)</span></code> -&gt; <code class="docutils literal notranslate"><span class="pre">b=32,</span> <span class="pre">r=4</span></code>) shifts the curve left of the threshold:
+borderline true neighbours are rarely missed, at the cost of more
+below-threshold candidates. Penalizing false positives (<code class="docutils literal notranslate"><span class="pre">(0.9,</span> <span class="pre">0.1)</span></code> -&gt;
+<code class="docutils literal notranslate"><span class="pre">b=16,</span> <span class="pre">r=8</span></code>) shifts it right: results are more precise, but borderline
+neighbours are dropped. Use the former when you post-filter results
+anyway, the latter when every returned candidate is expensive to verify.</p>
+<p>Two further notes. You can bypass the optimizer entirely with
+<code class="docutils literal notranslate"><span class="pre">params=(b,</span> <span class="pre">r)</span></code> to pin the curve yourself (<code class="docutils literal notranslate"><span class="pre">threshold</span></code> and
+<code class="docutils literal notranslate"><span class="pre">weights</span></code> are then ignored). And because <code class="docutils literal notranslate"><span class="pre">query</span></code> returns <em>candidates</em>
+– everything that collided in some band, unranked – applications that
+need the threshold enforced exactly should verify candidates against the
+query, e.g. with <code class="docutils literal notranslate"><span class="pre">MinHash.jaccard</span></code> or the exact similarity of the
+original sets; the left tail of the curves above is precisely the set of
+false candidates such a check removes.</p>
+</section>
+<section id="minhash-lsh-at-scale">
+<span id="id2"></span><h2>MinHash LSH at scale<a class="headerlink" href="#minhash-lsh-at-scale" title="Link to this heading"></a></h2>
+<p>MinHash LSH supports using Redis as the storage layer for handling
+large indexes and providing optional persistence in a production
+environment. The Redis storage option can be configured using:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHashLSH</span>
+
+<span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
+    <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">storage_config</span><span class="o">=</span><span class="p">{</span>
+        <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'redis'</span><span class="p">,</span>
+        <span class="s1">'redis'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'localhost'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="mi">6379</span><span class="p">},</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>To insert a large number of MinHashes in sequence, it is advisable to use
+an insertion session. This reduces the number of network calls during
+bulk insertion.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">data_list</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"m1"</span><span class="p">,</span> <span class="n">m1</span><span class="p">),</span> <span class="p">(</span><span class="s2">"m2"</span><span class="p">,</span> <span class="n">m2</span><span class="p">),</span> <span class="p">(</span><span class="s2">"m3"</span><span class="p">,</span> <span class="n">m3</span><span class="p">)]</span>
+
+<span class="k">with</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insertion_session</span><span class="p">()</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+   <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">minhash</span> <span class="ow">in</span> <span class="n">data_list</span><span class="p">:</span>
+      <span class="n">session</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">minhash</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Note that querying the LSH object during an open insertion session may result in
+inconsistency.</p>
+<p>MinHash LSH also supports a Cassandra cluster as a storage layer. Using a long-term
+storage for your LSH addresses all use cases where the application needs to continuously update
+the LSH object (for example when you use MinHash LSH to incrementally cluster documents).</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>On Python 3.12 and newer, a Cassandra driver installation without a working
+event loop can raise <code class="docutils literal notranslate"><span class="pre">Unable</span> <span class="pre">to</span> <span class="pre">load</span> <span class="pre">a</span> <span class="pre">default</span> <span class="pre">connection</span> <span class="pre">class</span></code> when
+importing <code class="docutils literal notranslate"><span class="pre">datasketch</span></code>. Python no longer includes <code class="docutils literal notranslate"><span class="pre">asyncore</span></code>. For the
+Cassandra 3.x driver, one supported option is to install its compatibility
+package in the same Python environment:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">python -m pip install pyasyncore</span>
+<span class="go">python -c "from cassandra.cluster import Cluster"</span>
+</pre></div>
+</div>
+<p>The import checks driver loading; it does not connect to a Cassandra cluster.
+Alternatively, use a driver installation with working <code class="docutils literal notranslate"><span class="pre">libev</span></code> support.
+See the <a class="reference external" href="https://github.com/apache/cassandra-python-driver/blob/trunk/docs/installation.rst#supported-event-loops">driver’s supported event loops</a>
+for installation guidance.</p>
+</div>
+<p>The Cassandra storage option can be configured as follows:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHashLSH</span>
+
+<span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
+    <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">storage_config</span><span class="o">=</span><span class="p">{</span>
+        <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'cassandra'</span><span class="p">,</span>
+        <span class="s1">'cassandra'</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s1">'seeds'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'127.0.0.1'</span><span class="p">],</span>
+            <span class="s1">'keyspace'</span><span class="p">:</span> <span class="s1">'lsh_test'</span><span class="p">,</span>
+            <span class="s1">'replication'</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">'class'</span><span class="p">:</span> <span class="s1">'SimpleStrategy'</span><span class="p">,</span>
+                <span class="s1">'replication_factor'</span><span class="p">:</span> <span class="s1">'1'</span><span class="p">,</span>
+            <span class="p">},</span>
+            <span class="s1">'drop_keyspace'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s1">'drop_tables'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The parameter <cite>seeds</cite> specifies the list of seed nodes that can be contacted to connect to the
+Cassandra cluster. Options <cite>keyspace</cite> and <cite>replication</cite> specify the parameters to be used
+when creating a keyspace (if not already existing). If you want to force creation of either tables
+or keyspace (and thus DROP existing ones), set <cite>drop_tables</cite> and <cite>drop_keyspace</cite> options to
+<cite>True</cite>.</p>
+<p>Like the Redis counterpart, you can use insert sessions
+to reduce the number of network calls during bulk insertion.</p>
+<p>New Cassandra ordered/key tables use schema version 2, with primary key
+<code class="docutils literal notranslate"><span class="pre">(key,</span> <span class="pre">value,</span> <span class="pre">ts)</span></code>, so repeated band values keep their positions. Unordered
+bucket tables retain schema version 1, with primary key <code class="docutils literal notranslate"><span class="pre">(key,</span> <span class="pre">value)</span></code>, and
+repeated inserts retain set semantics. The client detects the schema when
+opening a table. Existing tables keep their data and schema on upgrade.
+Cassandra folds unquoted table names to lowercase, so basenames that
+differ only in case refer to the same tables. Choose a distinct name
+when rebuilding an index.</p>
+<p>Existing ordered tables with schema version 1 remain readable and writable,
+and emit a warning because duplicate values still collapse. This can leave
+stale bucket entries when deleting a sketch, including an empty MinHash whose
+bands contain identical bytes. Opening a legacy index does not correct this
+limitation.</p>
+<p>To opt into duplicate-safe storage, rebuild from trusted source sketches or
+original records using a fresh <code class="docutils literal notranslate"><span class="pre">basename</span></code> and the same LSH parameters:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">rebuild_config</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">storage_config</span><span class="p">,</span> <span class="n">basename</span><span class="o">=</span><span class="sa">b</span><span class="s2">"lshrebuilt"</span><span class="p">)</span>
+<span class="n">rebuild_config</span><span class="p">[</span><span class="s2">"cassandra"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+    <span class="n">storage_config</span><span class="p">[</span><span class="s2">"cassandra"</span><span class="p">],</span> <span class="n">drop_tables</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">drop_keyspace</span><span class="o">=</span><span class="kc">False</span>
+<span class="p">)</span>
+<span class="n">rebuilt</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
+    <span class="n">threshold</span><span class="o">=</span><span class="mf">0.8</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">storage_config</span><span class="o">=</span><span class="n">rebuild_config</span><span class="p">,</span> <span class="n">prepickle</span><span class="o">=</span><span class="kc">False</span>
+<span class="p">)</span>
+<span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">minhash</span> <span class="ow">in</span> <span class="n">trusted_source_sketches</span><span class="p">:</span>
+    <span class="n">rebuilt</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">minhash</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Verify queries and deletions on the rebuilt index before switching applications
+to its basename. Keep the old namespace until verification completes. Copying
+legacy ordered rows cannot recover duplicate occurrences or positions that
+were already lost; recompute sketches from trusted source data when they are
+not retained separately. Do not enable <code class="docutils literal notranslate"><span class="pre">drop_tables</span></code> or <code class="docutils literal notranslate"><span class="pre">drop_keyspace</span></code>
+merely to open an existing index after upgrading.</p>
+<section id="connecting-to-existing-minhash-lsh">
+<h3>Connecting to Existing MinHash LSH<a class="headerlink" href="#connecting-to-existing-minhash-lsh" title="Link to this heading"></a></h3>
+<p>If you are using an external storage layer (e.g., Redis) for your LSH, you can
+share it across multiple processes. There are two ways to do it:</p>
+<p>The recommended way is to use “pickling”. The MinHash LSH object is serializable
+so you can call <cite>pickle</cite>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pickle</span>
+
+<span class="c1"># Create your LSH object</span>
+<span class="n">lsh</span> <span class="o">=</span> <span class="o">...</span>
+<span class="c1"># Serialize the LSH</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">pickle</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">lsh</span><span class="p">)</span>
+<span class="c1"># Now you can pass it as an argument to a forked process or simply save it</span>
+<span class="c1"># in an external storage.</span>
+
+<span class="c1"># In a different process, deserialize the LSH</span>
+<span class="n">lsh</span> <span class="o">=</span> <span class="n">pickle</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Using pickle allows you to preserve everything you need to know about the LSH
+such as various parameter settings in a single location.</p>
+<p>Alternatively you can specify <cite>basename</cite> in the storage config when
+first creating the LSH. For example:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># For Redis.</span>
+<span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
+    <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">storage_config</span><span class="o">=</span><span class="p">{</span>
+        <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'redis'</span><span class="p">,</span>
+        <span class="s1">'basename'</span><span class="p">:</span> <span class="sa">b</span><span class="s1">'unique_name_6ac4fg'</span><span class="p">,</span>
+        <span class="s1">'redis'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'localhost'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="mi">6379</span><span class="p">},</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+
+ <span class="c1"># For Cassandra.</span>
+ <span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
+    <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">storage_config</span><span class="o">=</span><span class="p">{</span>
+        <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'cassandra'</span><span class="p">,</span>
+        <span class="s1">'basename'</span><span class="p">:</span> <span class="sa">b</span><span class="s1">'unique_name'</span><span class="p">,</span>
+        <span class="s1">'cassandra'</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s1">'seeds'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'127.0.0.1'</span><span class="p">],</span>
+            <span class="s1">'keyspace'</span><span class="p">:</span> <span class="s1">'lsh_test'</span><span class="p">,</span>
+            <span class="s1">'replication'</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">'class'</span><span class="p">:</span> <span class="s1">'SimpleStrategy'</span><span class="p">,</span>
+                <span class="s1">'replication_factor'</span><span class="p">:</span> <span class="s1">'1'</span><span class="p">,</span>
+            <span class="p">},</span>
+            <span class="s1">'drop_keyspace'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+            <span class="s1">'drop_tables'</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The <cite>basename</cite> will be used to generate key prefixes in the storage layer to
+uniquely identify data associated with this LSH. Thus, if you create a new
+LSH object with the same <cite>basename</cite>, you will be using the same underlying
+data in the storage layer associated with the old LSH.</p>
+<p>If you don’t specify <cite>basename</cite>, MinHash LSH will generate a random string
+as the base name, and collision is extremely unlikely.</p>
+<p>Call <a class="reference internal" href="documentation.html#datasketch.MinHashLSH.clear" title="datasketch.MinHashLSH.clear"><code class="xref py py-meth docutils literal notranslate"><span class="pre">datasketch.MinHashLSH.clear()</span></code></a> to remove all keys and buckets
+from an index. Stop other clients using the index and finish buffered
+queries and write sessions first. Clients sharing the basename see the
+same cleared storage. If you switch MinHash permutation schemes after
+clearing, recreate any other handles that used the previous scheme.
+When choosing basenames for independent Redis indexes, ensure that their
+physical key prefixes do not overlap.</p>
+</section>
+</section>
+<section id="asynchronous-minhash-lsh-at-scale">
+<span id="minhash-lsh-async"></span><h2>Asynchronous MinHash LSH at scale<a class="headerlink" href="#asynchronous-minhash-lsh-at-scale" title="Link to this heading"></a></h2>
+<p>This module may be useful if you want to process millions of text documents
+in streaming/batch mode using asynchronous RESTful API (for example, aiohttp)
+for clustering tasks,
+and maximize the throughput of your service.</p>
+<p>We currently provide asynchronous MongoDB storage (<em>python motor package</em>) and Redis storage.</p>
+<p>For sharing across different Python
+processes see <a class="reference internal" href="#minhash-lsh-at-scale"><span class="std std-ref">MinHash LSH at scale</span></a>.</p>
+<p>The Asynchronous MongoDB storage option can be configured using:</p>
+<ul class="simple">
+<li><p>Usual way:</p></li>
+</ul>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch.aio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncMinHashLSH</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHash</span>
+
+<span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span> <span class="s1">'mongo'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'localhost'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="mi">27017</span><span class="p">,</span> <span class="s1">'db'</span><span class="p">:</span> <span class="s1">'lsh_test'</span><span class="p">}}</span>
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">():</span>
+    <span class="n">lsh</span> <span class="o">=</span> <span class="k">await</span> <span class="n">AsyncMinHashLSH</span><span class="p">(</span><span class="n">storage_config</span><span class="o">=</span><span class="n">_storage</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span>
+    <span class="n">m1</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span>
+    <span class="n">m1</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="s1">'a'</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+    <span class="n">m2</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span>
+    <span class="n">m2</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="s1">'b'</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+    <span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="n">m1</span><span class="p">)</span>
+    <span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="n">m2</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">m1</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">m2</span><span class="p">))</span>
+    <span class="n">lsh</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Context Manager style:</p></li>
+</ul>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch.aio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncMinHashLSH</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHash</span>
+
+<span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span> <span class="s1">'mongo'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'localhost'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="mi">27017</span><span class="p">,</span> <span class="s1">'db'</span><span class="p">:</span> <span class="s1">'lsh_test'</span><span class="p">}}</span>
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">():</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncMinHashLSH</span><span class="p">(</span><span class="n">storage_config</span><span class="o">=</span><span class="n">_storage</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span> <span class="k">as</span> <span class="n">lsh</span><span class="p">:</span>
+        <span class="n">m1</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span>
+        <span class="n">m1</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="s1">'a'</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+        <span class="n">m2</span> <span class="o">=</span> <span class="n">MinHash</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span>
+        <span class="n">m2</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="s1">'b'</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf8'</span><span class="p">))</span>
+        <span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="s1">'a'</span><span class="p">,</span> <span class="n">m1</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="s1">'b'</span><span class="p">,</span> <span class="n">m2</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">m1</span><span class="p">))</span>
+        <span class="nb">print</span><span class="p">(</span><span class="k">await</span> <span class="n">lsh</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">m2</span><span class="p">))</span>
+</pre></div>
+</div>
+<p>To configure Asynchronous MongoDB storage that will connect to a <a class="reference external" href="https://www.mongodb.com/docs/languages/python/pymongo-driver/current/connect/connection-targets/#replica-sets">replica set</a> of three nodes, use:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span> <span class="s1">'mongo'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'replica_set'</span><span class="p">:</span> <span class="s1">'rs0'</span><span class="p">,</span> <span class="s1">'replica_set_nodes'</span><span class="p">:</span> <span class="s1">'node1:port1,node2:port2,node3:port3'</span><span class="p">}}</span>
+</pre></div>
+</div>
+<p>To connect to a cloud Mongo Atlas cluster (or any other arbitrary <code class="docutils literal notranslate"><span class="pre">mongodb</span></code> URI):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span> <span class="s1">'mongo'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'url'</span><span class="p">:</span> <span class="s1">'mongodb+srv://&lt;username&gt;:&lt;password&gt;@&lt;cluster&gt;.example.com/&lt;db&gt;'</span><span class="p">}}</span>
+</pre></div>
+</div>
+<p>If you want to pass additional params to the <cite>Mongo client &lt;https://pymongo.readthedocs.io/en/stable/api/pymongo/mongo_client.html&gt;</cite> constructor, just put them in the <code class="docutils literal notranslate"><span class="pre">mongo.args</span></code> object in the storage config (example usage to configure X509 authentication):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span>
+    <span class="s1">'mongo'</span><span class="p">:</span>
+        <span class="p">{</span>
+            <span class="o">...</span><span class="p">,</span>
+            <span class="s1">'args'</span><span class="p">:</span> <span class="p">{</span>
+                <span class="s1">'ssl'</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+                <span class="s1">'ssl_ca_certs'</span><span class="p">:</span> <span class="s1">'root-ca.pem'</span><span class="p">,</span>
+                <span class="s1">'ssl_pem_passphrase'</span><span class="p">:</span> <span class="s1">'password'</span><span class="p">,</span>
+                <span class="s1">'ssl_certfile'</span><span class="p">:</span> <span class="s1">'certfile.pem'</span><span class="p">,</span>
+                <span class="s1">'authMechanism'</span><span class="p">:</span> <span class="s2">"MONGODB-X509"</span><span class="p">,</span>
+                <span class="s1">'username'</span><span class="p">:</span> <span class="s2">"username"</span>
+            <span class="p">}</span>
+        <span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>To build an index over a large number of MinHashes with an asynchronous
+insertion session:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch.aio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncMinHashLSH</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHash</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">chunk</span><span class="p">(</span><span class="n">it</span><span class="p">,</span> <span class="n">size</span><span class="p">):</span>
+    <span class="n">it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">it</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">iter</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">it</span><span class="p">,</span> <span class="n">size</span><span class="p">)),</span> <span class="p">())</span>
+
+<span class="n">_chunked_str</span> <span class="o">=</span> <span class="n">chunk</span><span class="p">((</span><span class="n">random</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">string</span><span class="o">.</span><span class="n">ascii_lowercase</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">10000</span><span class="p">)),</span> <span class="mi">4</span><span class="p">)</span>
+<span class="n">seq</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">chain</span><span class="p">((</span><span class="s1">''</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">_chunked_str</span><span class="p">),</span> <span class="p">(</span><span class="s1">'aahhb'</span><span class="p">,</span> <span class="s1">'aahh'</span><span class="p">,</span> <span class="s1">'aahhc'</span><span class="p">,</span> <span class="s1">'aac'</span><span class="p">,</span> <span class="s1">'kld'</span><span class="p">,</span> <span class="s1">'bhg'</span><span class="p">,</span> <span class="s1">'kkd'</span><span class="p">,</span> <span class="s1">'yow'</span><span class="p">,</span> <span class="s1">'ppi'</span><span class="p">,</span> <span class="s1">'eer'</span><span class="p">)))</span>
+<span class="n">objs</span> <span class="o">=</span> <span class="p">[</span><span class="n">MinHash</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">seq</span><span class="p">))]</span>
+<span class="k">for</span> <span class="n">e</span><span class="p">,</span> <span class="n">obj</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">objs</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">e</span><span class="p">:</span>
+        <span class="n">obj</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">i</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf-8'</span><span class="p">))</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">[(</span><span class="n">e</span><span class="p">,</span> <span class="n">m</span><span class="p">)</span> <span class="k">for</span> <span class="n">e</span><span class="p">,</span> <span class="n">m</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">objs</span><span class="p">)]</span>
+
+<span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span> <span class="s1">'mongo'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'localhost'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="mi">27017</span><span class="p">,</span> <span class="s1">'db'</span><span class="p">:</span> <span class="s1">'lsh_test'</span><span class="p">}}</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">():</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncMinHashLSH</span><span class="p">(</span><span class="n">storage_config</span><span class="o">=</span><span class="n">_storage</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span> <span class="k">as</span> <span class="n">lsh</span><span class="p">:</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insertion_session</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+            <span class="n">fs</span> <span class="o">=</span> <span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">minhash</span><span class="p">,</span> <span class="n">check_duplication</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">minhash</span> <span class="ow">in</span> <span class="n">data</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="o">*</span><span class="n">fs</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>To bulk-remove keys with an asynchronous delete session:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datasketch.aio</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncMinHashLSH</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasketch</span><span class="w"> </span><span class="kn">import</span> <span class="n">MinHash</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">chunk</span><span class="p">(</span><span class="n">it</span><span class="p">,</span> <span class="n">size</span><span class="p">):</span>
+    <span class="n">it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">it</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">iter</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">it</span><span class="p">,</span> <span class="n">size</span><span class="p">)),</span> <span class="p">())</span>
+
+<span class="n">_chunked_str</span> <span class="o">=</span> <span class="n">chunk</span><span class="p">((</span><span class="n">random</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="n">string</span><span class="o">.</span><span class="n">ascii_lowercase</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">10000</span><span class="p">)),</span> <span class="mi">4</span><span class="p">)</span>
+<span class="n">seq</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">chain</span><span class="p">((</span><span class="s1">''</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">_chunked_str</span><span class="p">),</span> <span class="p">(</span><span class="s1">'aahhb'</span><span class="p">,</span> <span class="s1">'aahh'</span><span class="p">,</span> <span class="s1">'aahhc'</span><span class="p">,</span> <span class="s1">'aac'</span><span class="p">,</span> <span class="s1">'kld'</span><span class="p">,</span> <span class="s1">'bhg'</span><span class="p">,</span> <span class="s1">'kkd'</span><span class="p">,</span> <span class="s1">'yow'</span><span class="p">,</span> <span class="s1">'ppi'</span><span class="p">,</span> <span class="s1">'eer'</span><span class="p">)))</span>
+<span class="n">objs</span> <span class="o">=</span> <span class="p">[</span><span class="n">MinHash</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">seq</span><span class="p">))]</span>
+<span class="k">for</span> <span class="n">e</span><span class="p">,</span> <span class="n">obj</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">objs</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">e</span><span class="p">:</span>
+        <span class="n">obj</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">i</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s1">'utf-8'</span><span class="p">))</span>
+<span class="n">data</span> <span class="o">=</span> <span class="p">[(</span><span class="n">e</span><span class="p">,</span> <span class="n">m</span><span class="p">)</span> <span class="k">for</span> <span class="n">e</span><span class="p">,</span> <span class="n">m</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">seq</span><span class="p">,</span> <span class="n">objs</span><span class="p">)]</span>
+
+<span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aiomongo'</span><span class="p">,</span> <span class="s1">'mongo'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'localhost'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="mi">27017</span><span class="p">,</span> <span class="s1">'db'</span><span class="p">:</span> <span class="s1">'lsh_test'</span><span class="p">}}</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">func</span><span class="p">():</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">AsyncMinHashLSH</span><span class="p">(</span><span class="n">storage_config</span><span class="o">=</span><span class="n">_storage</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span> <span class="k">as</span> <span class="n">lsh</span><span class="p">:</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">lsh</span><span class="o">.</span><span class="n">insertion_session</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+            <span class="n">fs</span> <span class="o">=</span> <span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">minhash</span><span class="p">,</span> <span class="n">check_duplication</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">minhash</span> <span class="ow">in</span> <span class="n">data</span><span class="p">)</span>
+        <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="o">*</span><span class="n">fs</span><span class="p">)</span>
+
+        <span class="k">async</span> <span class="k">with</span> <span class="n">lsh</span><span class="o">.</span><span class="n">delete_session</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+            <span class="n">fs</span> <span class="o">=</span> <span class="p">(</span><span class="n">session</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">keys_to_remove</span><span class="p">)</span>
+            <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="o">*</span><span class="n">fs</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>For <cite>AsyncMinHashLSH</cite> with redis, put your redis configurations in the storage config under the key <cite>redis</cite>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">_storage</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'aioredis'</span><span class="p">,</span> <span class="s1">'redis'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'host'</span><span class="p">:</span> <span class="s1">'127.0.0.1'</span><span class="p">,</span> <span class="s1">'port'</span><span class="p">:</span> <span class="s1">'6379'</span><span class="p">}}</span>
+</pre></div>
+</div>
+<p>The <cite>redis</cite> key in <cite>_storage</cite> is passed to <cite>redis.Redis</cite> directly, which
+means you can pass custom Redis arguments yourself.</p>
+</section>
+<section id="common-issues-with-minhash-lsh">
+<h2>Common Issues with MinHash LSH<a class="headerlink" href="#common-issues-with-minhash-lsh" title="Link to this heading"></a></h2>
+<ol class="arabic simple">
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/76">How to use MinHash LSH to compute all-pair duplicates?</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/120">MinHash LSH for document clustering</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/41">How to speedup MinHash LSH indexing for hundreds of millions of MinHashes?</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/100">Can MinHash LSH find similar points under Euclidean (L2) distance?</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/93">Combining/Storing LSH with different thresholds</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/207">Memory and On-disk size of LSH indexes</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/198">Distributed LSH indexes</a></p></li>
+<li><p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues/180">Is the return of MinHashLSH.query() in order?</a></p></li>
+</ol>
+<p><a class="reference external" href="https://github.com/ekzhu/datasketch/issues?utf8=%E2%9C%93&amp;q=lsh">See more issues</a></p>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="hyperloglog.html" class="btn btn-neutral float-left" title="HyperLogLog" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="lshbloom.html" class="btn btn-neutral float-right" title="LSHBloom" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2026, Eric Zhu.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script>
+    <!-- Theme Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=UA-93507731-1"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'UA-93507731-1', {
+          'anonymize_ip': false,
+      });
+    </script> 
+
+</body>
+</html>
