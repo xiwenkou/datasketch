@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API Documentation &mdash; datasketch 2.0.0 documentation</title>
+  <title>API Documentation &mdash; datasketch 2.1.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/navigation.css?v=36835475" />
@@ -15,7 +15,7 @@
     <link rel="shortcut icon" href="_static/datasketch-mark.svg"/>
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=51b770b3"></script>
+      <script src="_static/documentation_options.js?v=20623aea"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -2239,7 +2239,8 @@ and <code class="docutils literal notranslate"><span class="pre">size</span></co
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
 <dd class="field-even"><p><strong>ValueError</strong> – If the index is not empty, <code class="docutils literal notranslate"><span class="pre">entries</span></code> is empty,
-    a set size is not positive, or a key appears more than once.</p>
+    a set size is not positive, a MinHash has the wrong length,
+    or a key appears more than once.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -2390,6 +2391,9 @@ two.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>other</strong> (<a class="reference internal" href="#datasketch.HyperLogLog" title="datasketch.HyperLogLog"><em>HyperLogLog</em></a>) – The other HyperLogLog to be merged.</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If the two have different precisions or hash widths.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -2543,17 +2547,23 @@ Navigable Small World graphs” by Yu. A. Malkov, D. A. Yashunin (2016),
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>distance_func</strong> – A function that takes two vectors and returns a float
 representing the distance between them.</p></li>
-<li><p><strong>m</strong> (<em>int</em>) – The number of neighbors to keep for each node.</p></li>
+<li><p><strong>m</strong> (<em>int</em>) – The number of neighbors to keep for each node. Must be an
+integer greater than 1.</p></li>
 <li><p><strong>ef_construction</strong> (<em>int</em>) – The number of neighbors to consider during
 construction.</p></li>
 <li><p><strong>m0</strong> (<em>Optional</em><em>[</em><em>int</em><em>]</em>) – The number of neighbors to keep for each node at
-the 0th level. If None, defaults to 2 * m.</p></li>
+the 0th level. If None, defaults to 2 * m. Must be a positive
+integer if provided.</p></li>
 <li><p><strong>seed</strong> (<em>Optional</em><em>[</em><em>int</em><em>]</em>) – The random seed to use for the random number
 generator.</p></li>
 <li><p><strong>reverse_edges</strong> (<em>bool</em>) – Whether to maintain reverse edges in the graph.
 This speeds up hard remove (<a class="reference internal" href="#datasketch.HNSW.remove" title="datasketch.HNSW.remove"><code class="xref py py-meth docutils literal notranslate"><span class="pre">remove()</span></code></a>) but increases memory
 usage and slows down <a class="reference internal" href="#datasketch.HNSW.insert" title="datasketch.HNSW.insert"><code class="xref py py-meth docutils literal notranslate"><span class="pre">insert()</span></code></a>.</p></li>
 </ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – If <code class="docutils literal notranslate"><span class="pre">m</span></code> is not an integer greater than 1, or if <code class="docutils literal notranslate"><span class="pre">m0</span></code> is
+    provided and is not a positive integer.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
