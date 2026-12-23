@@ -155,6 +155,9 @@ useful in parallel processing:</p>
 <span class="n">lsh1</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">lsh2</span><span class="p">)</span>
 </pre></div>
 </div>
+<p>Use <code class="docutils literal notranslate"><span class="pre">lsh.count()</span></code> to count stored key records without fetching bucket
+statistics. Two different keys with identical sketches count separately.
+Finish buffered write sessions before checking the count.</p>
 <p>MinHash LSH does not support top-k queries – see
 <a class="reference internal" href="lshforest.html#minhash-lsh-forest"><span class="std std-ref">MinHash LSH Forest</span></a> for that. And if your goal is finding sets
 with high <em>intersection</em> with the query rather than high Jaccard
@@ -400,8 +403,8 @@ first creating the LSH. For example:</p>
     <span class="p">}</span>
 <span class="p">)</span>
 
- <span class="c1"># For Cassandra.</span>
- <span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
+<span class="c1"># For Cassandra.</span>
+<span class="n">lsh</span> <span class="o">=</span> <span class="n">MinHashLSH</span><span class="p">(</span>
     <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">num_perm</span><span class="o">=</span><span class="mi">128</span><span class="p">,</span> <span class="n">storage_config</span><span class="o">=</span><span class="p">{</span>
         <span class="s1">'type'</span><span class="p">:</span> <span class="s1">'cassandra'</span><span class="p">,</span>
         <span class="s1">'basename'</span><span class="p">:</span> <span class="sa">b</span><span class="s1">'unique_name'</span><span class="p">,</span>
