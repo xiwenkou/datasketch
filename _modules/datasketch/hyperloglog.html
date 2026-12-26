@@ -8,7 +8,7 @@
   <title>datasketch.hyperloglog &mdash; datasketch 2.1.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
-      <link rel="stylesheet" type="text/css" href="../../_static/navigation.css?v=36835475" />
+      <link rel="stylesheet" type="text/css" href="../../_static/navigation.css?v=4ff65533" />
 
   
     <link rel="shortcut icon" href="../../_static/datasketch-mark.svg"/>
@@ -125,7 +125,7 @@
 <span class="sd">            an existing one.</span>
 <span class="sd">        hashfunc (Callable): The hash function used by this MinHash.</span>
 <span class="sd">            It takes the input passed to the `update` method and</span>
-<span class="sd">            returns an integer that can be encoded with 32 bits.</span>
+<span class="sd">            returns an unsigned integer that can be encoded with 32 bits.</span>
 <span class="sd">            The default hash function is based on SHA1 from hashlib_.</span>
 <span class="sd">            Pickling keeps a custom hash function, so it must be picklable</span>
 <span class="sd">            itself, for example a module-level function rather than a lambda.</span>
@@ -412,6 +412,14 @@
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_rank</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">bits</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">bits</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="c1"># The bit length ignores the sign, so signed hash values never look</span>
+            <span class="c1"># like they have their top bit set: ranks of 1 are missing, and the</span>
+            <span class="c1"># estimate comes out twice as large.</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"hashfunc returned a negative value, expecting an unsigned </span><span class="si">%d</span><span class="s2">-bit integer. "</span>
+                <span class="s2">"Some hash functions are signed by default."</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hash_range_bit</span>
+            <span class="p">)</span>
         <span class="n">rank</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_rank</span> <span class="o">-</span> <span class="n">_bit_length</span><span class="p">(</span><span class="n">bits</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
         <span class="k">if</span> <span class="n">rank</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -464,22 +472,35 @@
                 <span class="s2">"The buffer does not have enough space</span><span class="se">\</span>
 <span class="s2">                    for holding this HyperLogLog."</span>
             <span class="p">)</span>
-        <span class="n">fmt</span> <span class="o">=</span> <span class="s2">"B</span><span class="si">%d</span><span class="s2">B"</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">m</span>
-        <span class="n">struct</span><span class="o">.</span><span class="n">pack_into</span><span class="p">(</span><span class="n">fmt</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">p</span><span class="p">,</span> <span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">reg</span><span class="p">)</span>
+        <span class="n">registers</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">reg</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">registers</span> <span class="o">&gt;</span> <span class="mi">127</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">registers</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">reg</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Register values must be in range [0, 127] for serialization"</span><span class="p">)</span>
+        <span class="c1"># Copy the registers as one block. Format "B" would first turn each of</span>
+        <span class="c1"># them into a Python integer.</span>
+        <span class="n">struct</span><span class="o">.</span><span class="n">pack_into</span><span class="p">(</span><span class="s2">"B</span><span class="si">%d</span><span class="s2">s"</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">p</span><span class="p">,</span> <span class="n">registers</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_read_registers</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="n">m</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Read the m registers that follow the precision in a serialized sketch."""</span>
+        <span class="n">fmt</span><span class="p">,</span> <span class="n">offset</span> <span class="o">=</span> <span class="s2">"</span><span class="si">%d</span><span class="s2">s"</span> <span class="o">%</span> <span class="n">m</span><span class="p">,</span> <span class="n">struct</span><span class="o">.</span><span class="n">calcsize</span><span class="p">(</span><span class="s2">"B"</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="n">fmt</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="n">offset</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
+            <span class="n">data</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="n">fmt</span><span class="p">,</span> <span class="nb">memoryview</span><span class="p">(</span><span class="n">buf</span><span class="p">),</span> <span class="n">offset</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="c1"># Copy, because an array on top of a bytes object is read-only.</span>
+        <span class="n">registers</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">registers</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"The buffer has register values out of range [0, 127]"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">registers</span>
 
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">deserialize</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">buf</span><span class="p">):</span>
-        <span class="n">size</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">calcsize</span><span class="p">(</span><span class="s2">"B"</span><span class="p">)</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">p</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"B"</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="mi">0</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
         <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
             <span class="n">p</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"B"</span><span class="p">,</span> <span class="nb">memoryview</span><span class="p">(</span><span class="n">buf</span><span class="p">),</span> <span class="mi">0</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
         <span class="n">h</span> <span class="o">=</span> <span class="bp">cls</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
-        <span class="n">offset</span> <span class="o">=</span> <span class="n">size</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">h</span><span class="o">.</span><span class="n">reg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"</span><span class="si">%d</span><span class="s2">B"</span> <span class="o">%</span> <span class="n">h</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="n">offset</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
-        <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
-            <span class="n">h</span><span class="o">.</span><span class="n">reg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"</span><span class="si">%d</span><span class="s2">B"</span> <span class="o">%</span> <span class="n">h</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="nb">memoryview</span><span class="p">(</span><span class="n">buf</span><span class="p">),</span> <span class="n">offset</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
+        <span class="n">h</span><span class="o">.</span><span class="n">reg</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_read_registers</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="n">h</span><span class="o">.</span><span class="n">m</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">h</span>
 
 <div class="viewcode-block" id="HyperLogLog.__getstate__">
@@ -501,17 +522,12 @@
             <span class="n">buf</span><span class="p">,</span> <span class="n">hashfunc</span> <span class="o">=</span> <span class="n">state</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">buf</span><span class="p">,</span> <span class="n">hashfunc</span> <span class="o">=</span> <span class="n">state</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_default_hashfunc</span>
-        <span class="n">size</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">calcsize</span><span class="p">(</span><span class="s2">"B"</span><span class="p">)</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">p</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"B"</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="mi">0</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
         <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
             <span class="n">p</span> <span class="o">=</span> <span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"B"</span><span class="p">,</span> <span class="nb">memoryview</span><span class="p">(</span><span class="n">buf</span><span class="p">),</span> <span class="mi">0</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="n">p</span><span class="p">,</span> <span class="n">hashfunc</span><span class="o">=</span><span class="n">hashfunc</span><span class="p">)</span>
-        <span class="n">offset</span> <span class="o">=</span> <span class="n">size</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">reg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"</span><span class="si">%d</span><span class="s2">B"</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="n">buf</span><span class="p">,</span> <span class="n">offset</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
-        <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">reg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">struct</span><span class="o">.</span><span class="n">unpack_from</span><span class="p">(</span><span class="s2">"</span><span class="si">%d</span><span class="s2">B"</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="nb">memoryview</span><span class="p">(</span><span class="n">buf</span><span class="p">),</span> <span class="n">offset</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">reg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_registers</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">m</span><span class="p">)</span></div>
 
 
 
@@ -535,7 +551,7 @@
 <span class="sd">            an existing one.</span>
 <span class="sd">        hashfunc (Callable): The hash function used by this MinHash.</span>
 <span class="sd">            It takes the input passed to the `update` method and</span>
-<span class="sd">            returns an integer that can be encoded with 64 bits.</span>
+<span class="sd">            returns an unsigned integer that can be encoded with 64 bits.</span>
 <span class="sd">            The default hash function is based on SHA1 from hashlib_.</span>
 <span class="sd">            Pickling keeps a custom hash function, so it must be picklable</span>
 <span class="sd">            itself, for example a module-level function rather than a lambda.</span>
